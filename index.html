@@ -371,6 +371,7 @@ textarea.loja-input{min-height:74px;resize:vertical;line-height:1.35}
 <script>
 "use strict";
 const KEY="confeito_v1";
+const LOJA_STANDBY_OCULTA=true;
 const UNITS=["g","kg","ml","L","un"];
 const BRL=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 const brl=v=>BRL.format(isFinite(v)?v:0);
@@ -530,8 +531,18 @@ function margemReal(p){const mp=num(p.meuPreco);const l=lucroIfood(p);return(mp>
 /* ---------- navegação ---------- */
 let tab="insumos";
 const screens={insumos:render_insumos,receitas:render_receitas,precos:render_precos,estoque:render_estoque,loja:render_loja,menu:render_menu,ajustes:render_ajustes};
+function tabDisponivel(t){
+  if(LOJA_STANDBY_OCULTA&&t==="loja")return "estoque";
+  return screens[t]?t:"insumos";
+}
+function aplicarStandbyLoja(){
+  if(!LOJA_STANDBY_OCULTA)return;
+  document.querySelectorAll('nav button[data-tab="loja"]').forEach(b=>{b.hidden=true;b.setAttribute("aria-hidden","true");});
+}
+aplicarStandbyLoja();
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 function setTab(t){
+  t=tabDisponivel(t);
   tab=t;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
   document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
