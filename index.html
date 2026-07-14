@@ -817,7 +817,7 @@ function updPreco(id,key){
 const LOJA_CATEGORIAS_SUGERIDAS=["Pronta entrega","Encomendas","Personalizados","Kits","Sobremesas","Especiais"];
 const LOJA_CATEGORIAS_MAX=6;
 const LOJA_SLUGS_RESERVADOS=["app","admin","api","login","cadastro","entrar","dashboard","loja","lojas","www","confeito","useconfeito","suporte","termos","privacidade","checkout","pagamento","pix","stripe"];
-const lojaDraft={nome:"Doce Encanto",slug:"doce-encanto",whats:"(21) 99999-9999",desc:"Doces e encomendas artesanais.",status:"Aberta para pedidos",categoriaAtiva:"Todos",categoriasAtivas:["Pronta entrega","Encomendas","Personalizados","Kits"],produtosSelecionados:[],produtoCategorias:{},produtoPrecos:{},produtoDisponibilidade:{},carrinho:{},cliente:{nome:"",whatsapp:"",entrega:"Retirada",obs:""}};
+const lojaDraft={nome:"Doce Encanto",slug:"doce-encanto",whats:"(21) 99999-9999",desc:"Doces e encomendas artesanais.",status:"Aberta para pedidos",categoriaAtiva:"Todos",categoriasAtivas:["Pronta entrega","Encomendas","Personalizados","Kits"],produtosSelecionados:[],produtoCategorias:{},produtoPrecos:{},produtoDisponibilidade:{},carrinho:{},cliente:{nome:"",whatsapp:"",entrega:"Retirada",obs:""},publicacaoSimulada:{simulacaoGerada:false,simuladoEm:null,resumoPublico:{slug:"",produtosQtd:0,produtosDisponiveisQtd:0,categoriasQtd:0}}};
 function lojaSlugSanitizado(v){
   const slug=String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-+/g,"-").replace(/^-+|-+$/g,"").slice(0,40).replace(/^-+|-+$/g,"");
   return slug||"minha-loja";
@@ -876,8 +876,29 @@ function lojaPublicaDadosSanitizados(){
     }))
   };
 }
+function lojaResumoPublicoVazio(){return{slug:"",produtosQtd:0,produtosDisponiveisQtd:0,categoriasQtd:0};}
+function lojaInteiroSeguro(v){const n=Number(v);return Number.isFinite(n)&&n>0?Math.floor(n):0;}
+function lojaResumoPublicoSanitizado(v){
+  const r=v&&typeof v==="object"?v:{};
+  return {
+    slug:r.slug?lojaSlugSanitizado(r.slug):"",
+    produtosQtd:lojaInteiroSeguro(r.produtosQtd),
+    produtosDisponiveisQtd:lojaInteiroSeguro(r.produtosDisponiveisQtd),
+    categoriasQtd:lojaInteiroSeguro(r.categoriasQtd)
+  };
+}
+function lojaPublicacaoSimuladaPersistivel(v){
+  const s=v&&typeof v==="object"?v:{};
+  const resumo=lojaResumoPublicoSanitizado(s.resumoPublico||s);
+  return {
+    simulacaoGerada:s.simulacaoGerada===true,
+    simuladoEm:s.simulacaoGerada===true&&s.simuladoEm?lojaTextoPublico(s.simuladoEm,30):null,
+    resumoPublico:s.simulacaoGerada===true?resumo:lojaResumoPublicoVazio()
+  };
+}
 function lojaPublicacaoPrivadaInfo(pronta,pendenciasQtd){
-  return {publicada:false,publicavel:Boolean(pronta),status:"Em planejamento",revisao:pronta?"pronta":"pendente",pendenciasQtd:Math.max(0,Number(pendenciasQtd)||0)};
+  const simulacao=lojaPublicacaoSimuladaPersistivel(lojaDraft.publicacaoSimulada);
+  return {publicada:false,publicavel:Boolean(pronta),status:"Em planejamento",revisao:pronta?"pronta":"pendente",pendenciasQtd:Math.max(0,Number(pendenciasQtd)||0),simulacaoGerada:simulacao.simulacaoGerada,simuladoEm:simulacao.simuladoEm,resumoPublico:simulacao.resumoPublico};
 }
 const LOJA_CONTRATO_CHAVES_PROIBIDAS=["user_id","email","token","payload","config","carrinho","cliente","whatsappCliente","pedido","movs","vendas","estoque","alertaEstoque","custo","insumo","itens","margem","lucro","meuPreco","precos"];
 function lojaContratoPublicoSanitizado(publicavelOverride){
@@ -921,6 +942,24 @@ function lojaContratoPublicoSeguro(obj){
   walk(obj);
   return seguro;
 }
+function lojaPublicacaoSimulada(){
+  const validacao=lojaValidacaoPublicacao();
+  const contrato=lojaContratoPublicoSanitizado(validacao.pronta);
+  const segura=lojaContratoPublicoSeguro(contrato);
+  const produtosDisponiveisQtd=contrato.produtos.filter(p=>p.disponivel).length;
+  return {
+    ok:validacao.pronta&&segura,
+    pronta:validacao.pronta,
+    segura,
+    pendenciasQtd:validacao.pendenciasQtd,
+    slug:contrato.slug,
+    produtosQtd:contrato.produtos.length,
+    produtosDisponiveisQtd,
+    categoriasQtd:(contrato.loja.categorias||[]).length,
+    geradoEmPreview:true,
+    publicada:false
+  };
+}
 function lojaValidacaoPublicacao(){
   const selecionados=lojaProdutosSelecionados();
   const disponiveis=selecionados.filter(p=>lojaProdutoDisponivel(p.key));
@@ -954,6 +993,18 @@ function verificarFuturaPublicacaoLoja(){
   const contrato=lojaContratoPublicoSanitizado(validacao.pronta);
   const seguro=lojaContratoPublicoSeguro(contrato);
   toast(validacao.pronta&&seguro?"Loja pronta para futura publicação. Nada foi publicado.":"Revise as pendências antes da futura publicação. Nada foi publicado.");
+}
+function gerarSimulacaoPublicacaoLoja(){
+  const simulacao=lojaPublicacaoSimulada();
+  if(!simulacao.ok){
+    lojaDraft.publicacaoSimulada={simulacaoGerada:false,simuladoEm:null,resumoPublico:lojaResumoPublicoSanitizado(simulacao)};
+    renderLojaPublicaSeguraResumo();
+    toast("Corrija as pendências antes de gerar a simulação. Nada foi publicado.");
+    return;
+  }
+  lojaDraft.publicacaoSimulada={simulacaoGerada:true,simuladoEm:new Date().toISOString(),resumoPublico:lojaResumoPublicoSanitizado(simulacao)};
+  renderLojaPublicaSeguraResumo();
+  toast("Simulação gerada com segurança. Nada foi publicado.");
 }
 function lojaCategoriasPersistiveis(lista){
   const out=[],seen=new Set();
@@ -1033,6 +1084,7 @@ function lojaAplicarConfigPersistida(cfg){
   lojaDraft.produtoCategorias=lojaMapaCategoriaPersistivel(cfg.produtoCategorias,permitidas,lojaDraft.categoriasAtivas);
   lojaDraft.produtoPrecos=lojaMapaTextoPersistivel(cfg.produtoPrecos,permitidas,20);
   lojaDraft.produtoDisponibilidade=lojaMapaDisponibilidadePersistivel(cfg.produtoDisponibilidade,permitidas);
+  lojaDraft.publicacaoSimulada=lojaPublicacaoSimuladaPersistivel(cfg.publicacao);
   lojaDraft.categoriaAtiva="Todos";
   lojaDraft.carrinho={};
   lojaDraft.cliente={nome:"",whatsapp:"",entrega:"Retirada",obs:""};
@@ -1217,6 +1269,35 @@ function renderLojaMensagem(){
 function renderLojaChecklist(validacao){
   return `<div class="loja-checklist"><div class="chan-name">Checklist de preparação</div>${validacao.itens.map(i=>`<div class="loja-cat-row"><span class="badge ${i.ok?"b-ok":"b-mid"}">${i.ok?"&#10003;":"!"}</span><span>${esc(i.texto)}</span></div>`).join("")}<div class="loja-category-note">Essa validação é interna. Nada será publicado agora.</div></div>`;
 }
+function lojaDataSimulacaoTexto(v){
+  if(!v)return "—";
+  const d=new Date(v);
+  return Number.isNaN(d.getTime())?lojaTextoPublico(v,30):d.toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"});
+}
+function renderLojaPublicacaoSimulada(){
+  const simulacao=lojaPublicacaoSimuladaPersistivel(lojaDraft.publicacaoSimulada);
+  const resumo=simulacao.resumoPublico||lojaResumoPublicoVazio();
+  return `<div class="loja-checklist">
+    <div class="chan-name">Publicação simulada</div>
+    <div class="loja-check">
+      <div><b>Status</b><br>Em planejamento</div>
+      <div><b>Publicação real</b><br>Desativada</div>
+    </div>
+    <div class="loja-check">
+      <div><b>Simulação</b><br>${simulacao.simulacaoGerada?"Gerada":"Não gerada"}</div>
+      <div><b>Última simulação</b><br>${esc(lojaDataSimulacaoTexto(simulacao.simuladoEm))}</div>
+    </div>
+    <div class="loja-check">
+      <div><b>Produtos no rascunho</b><br>${fmt(resumo.produtosQtd)}</div>
+      <div><b>Produtos disponíveis</b><br>${fmt(resumo.produtosDisponiveisQtd)}</div>
+    </div>
+    <div class="loja-check">
+      <div><b>Categorias</b><br>${fmt(resumo.categoriasQtd)}</div>
+      <div><b>Rascunho público sanitizado</b><br>Resumo público</div>
+    </div>
+    <div class="loja-category-note">Essa simulação é privada. Nada está publicado.</div>
+  </div>`;
+}
 function renderLojaPublicaSegura(){
   const validacao=lojaValidacaoPublicacao();
   const contrato=lojaContratoPublicoSanitizado(validacao.pronta);
@@ -1246,7 +1327,9 @@ function renderLojaPublicaSegura(){
       <div><b>Produtos disponíveis</b><br>${fmt(disponiveis)}</div>
     </div>
     ${renderLojaChecklist(validacao)}
+    ${renderLojaPublicacaoSimulada()}
     <button class="btn ghost" style="width:100%;margin-top:10px" onclick="verificarFuturaPublicacaoLoja()">Validar preparação da loja</button>
+    <button class="btn ghost" style="width:100%;margin-top:8px" onclick="gerarSimulacaoPublicacaoLoja()">Gerar simulação de publicação</button>
     <div class="loja-category-note">${seguro?"Dados internos protegidos.":"Dados internos protegidos. Revise antes da futura publicação."}</div>
   </div>`;
 }
